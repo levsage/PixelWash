@@ -1,53 +1,5 @@
-"use client";
-import {useEffect,useRef,useState} from 'react';
-import {entries,set,del} from 'idb-keyval';
-import {WandSparkles,History,CircleHelp,Sun,Moon,Infinity as Unlimited,UploadCloud,SlidersHorizontal,RotateCcw,Zap,Gem,ChevronDown,ShieldCheck,LockKeyhole,X,Download,Trash2,LoaderCircle,Plus,ImagePlus,ArrowRight,Check,ScanLine,Heart,Copy} from 'lucide-react';
+import { redirect } from "next/navigation";
 
-type Job={id:number;before:File;after:Blob;name:string;mode:string;favorite:boolean};
-const samples=['Alpine Lake','Portrait','Classic Car','Neon City'];
-function Preview({blob}:{blob:Blob}){
- const [url,update]=useState('');
- useEffect(()=>{const u=URL.createObjectURL(blob);update(u);return()=>URL.revokeObjectURL(u)},[blob]);
- return <img src={url||undefined} alt="Image preview"/>;
-}
-function download(job:Job){const a=document.createElement('a');a.href=URL.createObjectURL(job.after);a.download=job.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
-function label(blob:Blob){return `${(blob.size/1024/1024).toFixed(2)} MB`}
-export default function Home(){
- const [light,theme]=useState(false),[history,showHistory]=useState(false),[jobs,store]=useState<Job[]>([]),[favorites,filter]=useState(false);
- const [file,select]=useState<File>(),[job,result]=useState<Job>(),[original,compare]=useState(false),[drag,hover]=useState(false),[busy,loading]=useState(false),[message,notify]=useState('');
- const [mode,choose]=useState('Strong'),[format,output]=useState('Original'),[size,resize]=useState('Original');
- const input=useRef<HTMLInputElement>(null),dialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{theme(localStorage.getItem('theme')==='light');entries<number,Job>().then(data=>store(data.map(e=>e[1]).sort((a,b)=>b.id-a.id))).catch(()=>notify('Local history unavailable. You can still clean and download images.'))},[]);
- useEffect(()=>{if(message){const timer=setTimeout(()=>notify(''),5000);return()=>clearTimeout(timer)}},[message]);
- function open(f?:File,j?:Job){if(busy)return;if(f&&!['image/png','image/jpeg','image/webp'].includes(f.type)){notify('Choose a PNG, JPEG or WebP image.');return}select(f);result(j);compare(false);showHistory(false);notify('')}
- useEffect(()=>{function paste(e:ClipboardEvent){const f=e.clipboardData?.files[0];if(f&&!dialog.current?.open)open(f)}window.addEventListener('paste',paste);return()=>window.removeEventListener('paste',paste)});
- function reset(){choose('Strong');output('Original');resize('Original')}
- async function sample(i:number){try{const res=await fetch(`/sample${i}.jpg`);if(!res.ok)throw Error();open(new File([await res.blob()],samples[i]+'.jpg',{type:'image/jpeg'}))}catch{notify('Sample unavailable. Try again.')}}
- async function clean(){if(!file||busy)return;loading(true);notify('');try{
- const response=await fetch(`/api/clean?mode=${mode}&format=${format}&size=${size}`,{method:'POST',body:file});if(!response.ok){notify(response.status===422?await response.text():'Processing failed. Try a smaller file or retry.');return}
- const after=await response.blob();const j={id:Date.now(),before:file,after,name:file.name.replace(/\.[^.]*$/,'')+'-clean.'+after.type.split('/')[1],mode,favorite:false};result(j);compare(false);store(list=>[j,...list]);await set(j.id,j).catch(()=>notify('Local storage unavailable or full. Download your result now.'))
- }catch{notify('Could not connect. Please try again.')}finally{loading(false)}}
- async function copy(j:Job){try{const bitmap=await createImageBitmap(j.after);const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d')!.drawImage(bitmap,0,0);bitmap.close();const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject()));await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);notify('Image copied')}catch{notify('Clipboard access unavailable. Use Download instead.')}}
- const shown=jobs.filter(j=>!favorites||j.favorite);
- return <div className={light?'app light':'app'} onDragOver={e=>{e.preventDefault();if(!busy)hover(true)}} onDragLeave={e=>{if(!e.relatedTarget)hover(false)}} onDrop={e=>{e.preventDefault();hover(false);if(e.dataTransfer.files[0])open(e.dataTransfer.files[0])}}>
- <header><div className="bar"><button className="brand" onClick={()=>showHistory(false)}><svg width="35" height="36" viewBox="0 0 36 36" fill="currentColor"><path d="M2 12Q0 10 3 8L17 1Q18 0 20 1L34 8Q37 10 34 12L19 20Q18 21 16 20Z"/><path d="M2 17L5 15.5L18 22.5L31 15.5L34 17Q37 18.5 34 20L18 28L2 20Q-1 18.5 2 17" opacity=".8"/><path d="M2 25L5 23.5L18 30L31 23.5L34 25Q36 26 34 28L18 36L2 28Q0 26 2 25" opacity=".52"/></svg>PixelWash</button>
- <nav><button className={!history?'active':''} onClick={()=>showHistory(false)}><WandSparkles/>Cleaner</button><button className={history?'active':''} onClick={()=>showHistory(true)}><History/>History</button></nav>
- <div className="tools"><button onClick={()=>dialog.current?.showModal()} aria-label="How it works"><CircleHelp/><span>How it works</span></button><button className="icon" aria-label="Switch theme" onClick={()=>{localStorage.setItem('theme',light?'dark':'light');theme(!light)}}>{light?<Moon/>:<Sun/>}</button></div></div></header>
- <main><div className="title"><h1>{history?'History':'Image Cleaner'}</h1>{!history&&<span className="badge"><Unlimited/>Unlimited</span>}</div>
- <p className="subtitle">{history?'Your cleaned images, saved in this browser.':'Reduce AI-generated image signals and remove hidden metadata.'}</p>
- {history?<><div className="tabs"><button className={!favorites?'active':''} onClick={()=>filter(false)}>All images</button><button className={favorites?'active':''} onClick={()=>filter(true)}><Heart/>Favorites</button></div>{!shown.length?<section className="empty"><History/><h2>{favorites?'No favorites yet':'No images yet'}</h2><button className="primary" onClick={()=>showHistory(false)}>Go to cleaner <ArrowRight/></button></section>:<div className="gallery">{shown.map(j=><section key={j.id}><button className="thumb" onClick={()=>open(j.before,j)}><Preview blob={j.after}/></button><strong>{j.name}</strong><small>{j.mode} · {new Date(j.id).toLocaleDateString()}</small><div className="actions"><button title="Favorite" onClick={async()=>{const updated={...j,favorite:!j.favorite};store(list=>list.map(i=>i.id===j.id?updated:i));await set(j.id,updated).catch(()=>notify('Favorite not saved to disk'))}}><Heart fill={j.favorite?'currentColor':'none'}/></button><button title="Download" onClick={()=>download(j)}><Download/></button><button title="Delete" onClick={async()=>{if(confirm('Delete this image from history?')){await del(j.id).catch(()=>notify('Local storage unavailable'));store(list=>list.filter(x=>x.id!==j.id));if(job?.id===j.id){select(undefined);result(undefined)}}}}><Trash2/></button></div></section>)}</div>}</>:<>
- <div className="workspace"><section className="upload"><input hidden ref={input} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{open(e.target.files?.[0]);e.target.value=''}}/>
- {!file?<><button className="drop" onClick={()=>input.current?.click()}><span className="stack"><img src="/sample2.jpg" alt=""/><img src="/sample3.jpg" alt=""/><img src="/sample0.jpg" alt=""/><span><Plus/></span></span><b>Drop your image here</b><small>PNG, JPG or WebP</small><span className="primary"><UploadCloud/>Upload image</span></button><div className="samples"><span>Or try a sample</span>{samples.map((name,i)=><button key={name} title={name} onClick={()=>sample(i)}><img alt={name} src={`/sample${i}.jpg`}/></button>)}</div></>:<><div className="file"><strong>{file.name}</strong><button disabled={busy} title="Remove image" onClick={()=>open()}><X/></button></div><div className="preview"><Preview blob={job&&!original?job.after:file}/>{busy&&<div className="processing"><LoaderCircle/>Cleaning…</div>}</div>{job?<div className="result"><div className="tabs"><button className={original?'active':''} onClick={()=>compare(true)}>Original</button><button className={!original?'active':''} onClick={()=>compare(false)}>Cleaned</button></div><button title="Copy image" onClick={()=>copy(job)}><Copy/></button><button className="primary" onClick={()=>download(job)}><Download/>Download</button></div>:<div className="result"><small>{label(file)}</small><button disabled={busy} onClick={()=>input.current?.click()}><ImagePlus/>Replace image</button></div>}</>}
- </section>
- <section className="settings"><div className="heading"><h2><SlidersHorizontal/>Cleaning settings</h2><button disabled={busy} onClick={reset}><RotateCcw/>Reset</button></div>
- <fieldset disabled={busy}><legend>Cleaning mode</legend><div className="modes">{['Strong','Quality'].map((m,i)=><button key={m} className={mode===m?'chosen':''} aria-pressed={mode===m} onClick={()=>choose(m)}>{i?<Gem/>:<Zap/>}{m}</button>)}</div><p>{mode==='Strong'?'More aggressive signal reduction.':'Gentler adjustments to preserve fine detail.'}</p>
- <div className="rows"><label>Output format<div><select value={format} onChange={e=>output(e.target.value)}>{['Original','PNG','JPEG','WebP'].map(f=><option key={f}>{f}</option>)}</select><ChevronDown/></div></label>
- <label>Resolution<div><select value={size} onChange={e=>resize(e.target.value)}><option>Original</option><option value="2048">Max 2048px</option><option value="1024">Max 1024px</option></select><ChevronDown/></div></label>
- <div className="metadata">Remove metadata<span><Check/>Always on</span></div></div>
- <button className="primary clean" disabled={!file||busy} onClick={clean}>{busy?<LoaderCircle className="spin"/>:<WandSparkles/>}{busy?'Cleaning…':job?'Clean again':'Clean image'}</button></fieldset></section></div>
- <div className="privacy"><LockKeyhole/>Images are processed privately and never stored on our servers.</div></>}
- </main>
- <dialog ref={dialog} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}}><article><div className="heading"><h2>How it works</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div><h3><UploadCloud/>Upload an image</h3><p>Choose, drop or paste a still PNG, JPEG or WebP you have permission to edit.</p><h3><ScanLine/>Choose a cleaning mode</h3><p>Strong applies more resampling and grain. Quality keeps changes subtle. Both re-encode the image without the original metadata. These edits can change detector scores in either direction. They do not guarantee undetectability or removal of invisible watermarks.</p><h3><Download/>Compare and download</h3><p>Switch between the original and cleaned versions before downloading. Clean again always starts from the original.</p><h3><ShieldCheck/>Private history</h3><p>Images are processed in server memory. Originals and results stay in this browser’s history until deleted or browser storage is cleared. No credits or usage quotas apply.</p></article></dialog>
- {message&&<div role="status" className="toast">{message}</div>}{drag&&<div className="drag">Drop image to upload</div>}
- </div>
+export default function HomePage() {
+  redirect("/app?page=inference");
 }
